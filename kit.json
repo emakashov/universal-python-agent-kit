@@ -93,6 +93,7 @@
       "marker": "~/.codex",
       "user": {
         "skills": "~/.agents/skills",
+        "copy_instructions": true,
         "files": {"~/.codex/AGENTS.md": "AGENTS.md"}
       },
       "project": {

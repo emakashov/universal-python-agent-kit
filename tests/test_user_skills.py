@@ -94,15 +94,35 @@ class UserSkillsTest(unittest.TestCase):
         _, output = self.run_installer()
         self.assertNotIn("Answer tersely in Russian", output)
 
-    def test_user_skill_is_linked_into_agent_skills(self) -> None:
+    def test_user_skill_is_copied_into_agent_skills(self) -> None:
         src = write_skill(self.user_dir, "my-style")
+        (src / "references").mkdir()
+        (src / "references" / "style.md").write_text("Style guide", encoding="utf-8")
         code, _ = self.run_installer()
         self.assertEqual(code, 0)
         dst = self.skills_dir / "my-style"
-        self.assertTrue(dst.is_symlink())
-        self.assertEqual(dst.resolve(), src)
+        self.assertFalse(dst.is_symlink())
+        self.assertEqual((dst / "SKILL.md").read_bytes(), (src / "SKILL.md").read_bytes())
+        self.assertEqual((dst / "references" / "style.md").read_text(encoding="utf-8"), "Style guide")
 
-    def test_directory_without_skill_md_is_not_linked(self) -> None:
+    def test_reinstall_replaces_existing_skill_link_with_copy(self) -> None:
+        src = write_skill(self.user_dir, "my-style")
+        self.skills_dir.mkdir(parents=True)
+        dst = self.skills_dir / "my-style"
+        dst.symlink_to(src, target_is_directory=True)
+
+        _, output = self.run_installer("--dry-run")
+        self.assertIn("replaced existing link", output)
+        self.assertTrue(dst.is_symlink())
+
+        code, _ = self.run_installer()
+        self.assertEqual(code, 0)
+        self.assertFalse(dst.is_symlink())
+        self.assertEqual((dst / "SKILL.md").read_bytes(), (src / "SKILL.md").read_bytes())
+        _, output = self.run_installer()
+        self.assertIn(f"ok        {dst}", output)
+
+    def test_directory_without_skill_md_is_not_installed(self) -> None:
         (self.user_dir / "notes").mkdir(parents=True)
         self.run_installer()
         self.assertFalse(os.path.lexists(self.skills_dir / "notes"))
@@ -117,28 +137,37 @@ class UserSkillsTest(unittest.TestCase):
         self.run_installer("--dry-run")
         self.assertFalse(self.user_dir.exists())
 
-    def test_project_scope_does_not_link_user_skills(self) -> None:
-        # Ссылка на личный каталог внутри проекта попала бы в его репозиторий
+    def test_project_scope_only_copies_kit_skills(self) -> None:
         write_skill(self.user_dir, "my-style")
         project = self.home / "proj"
         project.mkdir()
         self.run_installer("--project", str(project))
         self.assertFalse(os.path.lexists(project / ".agents" / "skills" / "my-style"))
-        self.assertTrue((project / ".agents" / "skills" / "ub-engineering").is_symlink())
+        dst = project / ".agents" / "skills" / "ub-engineering"
+        self.assertFalse(dst.is_symlink())
+        self.assertTrue((dst / "SKILL.md").is_file())
+        self.assertTrue((project / "AGENTS.md").is_symlink())
 
     def test_name_clash_with_kit_skill_keeps_kit_skill(self) -> None:
         write_skill(self.user_dir, "ub-engineering")
         _, output = self.run_installer()
         dst = self.skills_dir / "ub-engineering"
-        self.assertEqual(dst.resolve(), (self.prefix / "agent-kit" / "skills/core/ub-engineering").resolve())
+        src = self.prefix / "agent-kit" / "skills/core/ub-engineering"
+        self.assertFalse(dst.is_symlink())
+        self.assertEqual((dst / "SKILL.md").read_bytes(), (src / "SKILL.md").read_bytes())
         self.assertIn("ub-engineering", output)
         self.assertIn("same name", output)
 
-    def test_uninstall_removes_user_skill_links_but_keeps_skills(self) -> None:
+    def test_uninstall_removes_legacy_user_skill_links_and_keeps_copies(self) -> None:
         src = write_skill(self.user_dir, "my-style")
         self.run_installer()
+        legacy_src = write_skill(self.user_dir, "old-style")
+        legacy_dst = self.skills_dir / "old-style"
+        legacy_dst.symlink_to(legacy_src, target_is_directory=True)
         self.run_installer("--uninstall")
-        self.assertFalse(os.path.lexists(self.skills_dir / "my-style"))
+        self.assertFalse(os.path.lexists(legacy_dst))
+        self.assertTrue((legacy_src / "SKILL.md").is_file())
+        self.assertTrue((self.skills_dir / "my-style" / "SKILL.md").is_file())
         self.assertTrue((src / "SKILL.md").is_file())
 
 

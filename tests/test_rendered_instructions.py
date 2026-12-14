@@ -65,11 +65,27 @@ class RenderedInstructionsTest(unittest.TestCase):
         self.assertIn("`applear`", row)
         self.assertIn("`my-style`", row)
 
-    def test_agent_reads_the_list_through_its_instruction_link(self) -> None:
+    def test_codex_reads_the_list_from_a_regular_instruction_file(self) -> None:
         write_skill(self.user_dir, "applear")
         self.install()
-        linked = (self.home / ".codex" / "AGENTS.md").read_text(encoding="utf-8")
-        self.assertIn("`applear`", tier0_row(linked))
+        dst = self.home / ".codex" / "AGENTS.md"
+        self.assertFalse(dst.is_symlink())
+        self.assertIn("`applear`", tier0_row(dst.read_text(encoding="utf-8")))
+
+    def test_reinstall_converts_codex_instruction_link_to_a_copy(self) -> None:
+        self.install("--no-instructions")
+        src = self.kit_home / "AGENTS.md"
+        dst = self.home / ".codex" / "AGENTS.md"
+        dst.parent.mkdir()
+        dst.symlink_to(src)
+
+        output = self.install("--dry-run")
+        self.assertIn("replaced existing link", output)
+        self.assertTrue(dst.is_symlink())
+
+        self.install()
+        self.assertFalse(dst.is_symlink())
+        self.assertEqual(dst.read_bytes(), src.read_bytes())
 
     def test_cursor_rule_names_user_skills(self) -> None:
         write_skill(self.user_dir, "applear")
@@ -102,6 +118,8 @@ class RenderedInstructionsTest(unittest.TestCase):
         write_skill(self.user_dir, "my-style")
         output = self.install()
         self.assertIn("`my-style`", tier0_row(self.agents_md()))
+        dst = self.home / ".codex" / "AGENTS.md"
+        self.assertIn("`my-style`", tier0_row(dst.read_text(encoding="utf-8")))
         self.assertNotIn("skipped", output)
 
     def test_user_edit_outside_the_list_is_still_a_conflict(self) -> None:

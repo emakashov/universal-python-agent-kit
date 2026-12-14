@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Installer for the Universal Agent Kit.
 
-Copies the kit into an install directory (default ``~/ai/agent-kit``) and creates
-symlinks in the places where coding agents discover skills and always-on
-instructions. Existing content is never replaced silently: on a conflict the
+Copies the kit into an install directory (default ``~/ai/agent-kit``), copies
+skills into agent directories, and installs always-on instructions.
+Existing content is never replaced silently: on a conflict the
 installer asks what to do (overwrite, back up, skip, show diff, abort).
 
 Standard library only. Python 3.9+.
@@ -325,7 +325,17 @@ class Installer:
             self.log("linked" if link else "copied", dst)
             return
         if dst.is_symlink() and dst.exists() and dst.resolve() == src.resolve():
-            self.log("ok", dst)
+            if link:
+                self.log("ok", dst)
+            else:
+                if not self.dry_run:
+                    with tempfile.TemporaryDirectory(prefix=".agent-kit-", dir=dst.parent) as stage:
+                        copy = Path(stage) / dst.name
+                        self.create(src, copy, link=False)
+                        if copy.is_dir():
+                            self.remove(dst)
+                        copy.replace(dst)
+                self.log("copied", dst, "replaced existing link")
             return
         if dst.is_symlink() and not dst.exists():
             # A dangling link holds no content, so replacing it loses nothing.
@@ -566,7 +576,7 @@ def cmd_uninstall(manifest: dict, kit_home: Path, home: Path, project: Path | No
                 if not dry_run:
                     path.unlink()
     print(f"\n{removed} symlink(s) removed{' (dry run)' if dry_run else ''}. "
-          f"Copies made with --copy, the kit directory {kit_home}, and the user skills "
+          f"Installed copies, the kit directory {kit_home}, and the user skills "
           f"directory {user_skills_dir(manifest, kit_home)} are left in place.")
 
 
@@ -586,8 +596,8 @@ def cmd_install(args, manifest: dict, kit_home: Path, home: Path, project: Path 
     all_kit_names = {s for pack in manifest["packs"].values() for s in pack["skills"]}
     listed_user_skills = [n for n, _ in find_user_skills(user_dir) if n not in all_kit_names]
     values = render_values(user_dir, listed_user_skills, home)
-    # Only in the user scope: a link into a personal directory must not end up in a
-    # project's repository. Agents still read them from user_dir as AGENTS.md says.
+    # Keep personal skills out of project repositories. Agents can read them
+    # from user_dir as AGENTS.md says
     user_skills = find_user_skills(user_dir) if scope == "user" else []
     kit_names = {name for name, _ in skills}
     clashes = [name for name, _ in user_skills if name in kit_names]
@@ -601,7 +611,7 @@ def cmd_install(args, manifest: dict, kit_home: Path, home: Path, project: Path 
     if scope == "user":
         print(f"User skills   : {', '.join(name for name, _ in user_skills) or 'none'} ({user_dir})")
     else:
-        print(f"User skills   : not linked in the project scope (agents read them from {user_dir})")
+        print(f"User skills   : agents read them from {user_dir} in the project scope")
     for name in clashes:
         print(f"  warning: user skill {name} has the same name as a kit skill; "
               f"the kit skill is installed, rename yours to use it")
@@ -639,21 +649,21 @@ def cmd_install(args, manifest: dict, kit_home: Path, home: Path, project: Path 
                 user_dir.mkdir(parents=True)
             print(f"\n  created   {user_dir}  (put your always-on skills here)")
 
-        print(f"\n[2/2] {'Copying' if args.copy else 'Linking'} skills and instructions")
-        link = not args.copy
+        print("\n[2/2] Installing skills and instructions for agents")
         done: set[Path] = set()
         for agent_name in agents:
             cfg = manifest["agents"][agent_name].get(scope, {})
-            # (target, source, source to compare with while the kit is not copied yet)
-            items: list[tuple[Path, Path, Path]] = []
+            # (target, source, comparison source for dry runs, link)
+            items: list[tuple[Path, Path, Path, bool]] = []
             if cfg.get("skills"):
                 skills_dir = expand(cfg["skills"], home, project)
-                items += [(skills_dir / name, kit_home / rel, source(rel)) for name, rel in skills]
-                items += [(skills_dir / name, path, path) for name, path in user_skills]
+                items += [(skills_dir / name, kit_home / rel, source(rel), False) for name, rel in skills]
+                items += [(skills_dir / name, path, path, False) for name, path in user_skills]
             if not args.no_instructions:
-                items += [(expand(dst, home, project), kit_home / rel, source(rel))
+                link_instructions = not (args.copy or cfg.get("copy_instructions"))
+                items += [(expand(dst, home, project), kit_home / rel, source(rel), link_instructions)
                           for dst, rel in cfg.get("files", {}).items()]
-            for dst, src, content in items:
+            for dst, src, content, link in items:
                 if dst in done:
                     continue
                 done.add(dst)
@@ -677,19 +687,19 @@ def cmd_install(args, manifest: dict, kit_home: Path, home: Path, project: Path 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Install the Universal Agent Kit and link it into coding agents.",
+        description="Install the Universal Agent Kit for coding agents.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
             "examples:\n"
-            "  python3 install.py                         install to ~/ai/agent-kit, link for detected agents\n"
+            "  python3 install.py                         install to ~/ai/agent-kit and set up detected agents\n"
             "  python3 install.py --prefix ~/tools/ai     choose another install location\n"
-            "  python3 install.py --project .             link into a project, skills chosen by its stack\n"
+            "  python3 install.py --project .             install skills chosen by the project's stack\n"
             "  python3 install.py --dry-run               show what would happen\n"
             "  python3 install.py --uninstall             remove the links again\n"
         ),
     )
     parser.add_argument("--prefix", help="parent directory for the kit (default: ~/ai, or $AGENT_KIT_PREFIX)")
-    parser.add_argument("--project", metavar="DIR", help="link into this project instead of the user's home")
+    parser.add_argument("--project", metavar="DIR", help="install into this project instead of the user's home")
     parser.add_argument("--agents", default="auto", help="auto (default), all, or a comma-separated list")
     parser.add_argument("--languages", default="auto",
                         help="auto (default), all, none, or a comma-separated list of language packs")
@@ -697,9 +707,9 @@ def main(argv: list[str] | None = None) -> int:
                         help="auto (default), all, none, or a comma-separated list of technology skills")
     parser.add_argument("--on-conflict", choices=CONFLICT_MODES, default="ask",
                         help="what to do when a target exists and differs (default: ask)")
-    parser.add_argument("--copy", action="store_true", help="copy into agent directories instead of symlinking")
+    parser.add_argument("--copy", action="store_true", help="copy all instruction files as well as skills")
     parser.add_argument("--no-instructions", action="store_true",
-                        help="link skills only, not the always-on instruction files")
+                        help="install only skills, omitting the always-on instruction files")
     parser.add_argument("--dry-run", action="store_true", help="print the plan without changing anything")
     parser.add_argument("--uninstall", action="store_true", help="remove symlinks that point into the kit")
     parser.add_argument("--list", action="store_true", help="list packs, skills, and supported agents")

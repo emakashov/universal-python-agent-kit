@@ -32,7 +32,7 @@ its technology mandatory for the project.
 Tier 0 skills are the user's own. In the agent's skills directory they sit next to
 the kit's skills and are not marked, so the table above is the authoritative list:
 the installer writes it from `<!-- kit:user-skills-dir -->~/ai/user-skills/<!-- /kit:user-skills-dir -->`
-at install time and links each skill into the agent's skills directory under the
+at install time and copies each skill into the agent's skills directory under the
 same name. Re-run the installer after adding or removing a user skill.
 
 Activation procedure, at the start of a task:
