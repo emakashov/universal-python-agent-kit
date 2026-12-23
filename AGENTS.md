@@ -107,9 +107,11 @@ has installed. The full policy is in `ub-quality-gates`.
 
 ## 6. Language of text
 
-Russian is allowed only in code comments, docstrings, and documentation. Every
-other text is always written in English, whatever language the file's comments or
-the project's docs use:
+Reply in the language of the user's question unless the user explicitly requests
+a different language
+
+In project files and artifacts, Russian is allowed only in code comments,
+docstrings, and documentation. Use English for other project text, including:
 
 - log messages;
 - exception and error messages, API responses and error bodies, validation

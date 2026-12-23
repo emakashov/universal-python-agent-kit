@@ -30,6 +30,10 @@ the TDD cycle from `ub-workflow` for Python.
 
 ## pytest practice
 
+- Prefer native pytest features wherever they cover the test's needs. Use test
+  functions in place of `unittest.TestCase` subclasses, plain `assert` and
+  `pytest.raises` in place of `TestCase` assertion methods, and fixtures in place
+  of `setUp` and `tearDown`
 - Use plain `assert`; `pytest.raises(Error, match=...)` for exceptions;
   `pytest.approx` for floats.
 - `@pytest.mark.parametrize` with `ids` for input tables, including boundaries:
@@ -38,7 +42,9 @@ the TDD cycle from `ub-workflow` for Python.
   factory fixtures (`make_user(**overrides)`) over large shared objects. Put shared
   fixtures in `conftest.py` at the lowest directory that needs them. Avoid `autouse`
   except for isolation guards.
-- Built-ins first: `tmp_path`, `monkeypatch`, `caplog`, `capsys`.
+- Prefer built-in fixtures such as `tmp_path`, `monkeypatch`, `caplog`, and
+  `capsys`. Use `monkeypatch` in place of `unittest.mock.patch` when replacing
+  an attribute or changing an environment variable is sufficient
 - Register custom marks in the config; run with `--strict-markers`.
 
 ## Test doubles
@@ -48,8 +54,9 @@ network, clock, randomness, external services, paid APIs.
 
 - Prefer a fake (in-memory repository, fake clock) or a real local instance
   (SQLite or a containerized database, `tmp_path`) over a mock.
-- When mocking, use `autospec=True` or `create_autospec`, and patch where the name
-  is looked up, not where it is defined.
+- Use `unittest.mock` when a test needs mock-specific features such as autospeccing
+  or call tracking. Use `autospec=True` or `create_autospec` for signature checks.
+  Patch the name at its lookup site
 - HTTP: `respx`, `responses`, or the framework's test client, if the project has them.
 - Time: inject a clock or use `freezegun`/`time-machine` if available.
 - Do not mock the database for code whose logic lives in queries. Test it against
